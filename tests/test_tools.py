@@ -28,6 +28,7 @@ ORG_ISSUE = {"organization_slug", "issue_id"}
 # Tool names are a public contract: existing agents and tenant connections
 # depend on them. Changing this snapshot is a breaking change (SOP §13).
 EXPECTED_TOOLS: dict[str, set[str]] = {
+    "sentry_get_organization": ORG,
     "sentry_list_organizations": set(),
     "sentry_list_projects": ORG,
     "sentry_get_project": {"organization_slug", "project_slug"},
@@ -57,7 +58,7 @@ def test_tool_names_are_stable(tools):
 
 def test_tool_count_within_budget(tools):
     # SOP §2: a single service should expose at most 20 tools.
-    assert len(tools) == 13
+    assert len(tools) == 14
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED_TOOLS))

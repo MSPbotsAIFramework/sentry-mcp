@@ -153,9 +153,9 @@ def create_mcp_server(settings: Settings | None = None) -> FastMCP:
 
     client_factory: Callable[[], SentryClient | None] = get_client_from_context
 
-    from .tools import events, issues, members, orgs, releases
+    from .tools import events, issues, members, orgs, releases, reviewed
 
-    for module in (orgs, issues, events, members, releases):
+    for module in (orgs, issues, events, members, releases, reviewed):
         module.register(mcp, client_factory)
 
     return mcp
