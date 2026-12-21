@@ -39,6 +39,7 @@ EXPECTED_TOOLS: dict[str, set[str]] = {
     "sentry_get_issue_event": {"organization_slug", "issue_id", "event_id"},
     "sentry_list_members": ORG,
     "sentry_list_releases": ORG,
+    "sentry_list_project_releases": {"organization_slug", "project_slug"},
     "sentry_get_release": {"organization_slug", "version"},
     "sentry_create_release": {"organization_slug", "version", "projects"},
     "sentry_create_deploy": {"organization_slug", "version", "environment"},
@@ -58,7 +59,7 @@ def test_tool_names_are_stable(tools):
 
 def test_tool_count_within_budget(tools):
     # SOP §2: a single service should expose at most 20 tools.
-    assert len(tools) == 14
+    assert len(tools) == 15
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED_TOOLS))
