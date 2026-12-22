@@ -3029,7 +3029,7 @@ OPS = [{'name': 'sentry_retrieve_api_index',
  {'name': 'sentry_get_organization_preprod_artifact_snapshot_image',
   'method': 'GET',
   'path': '/organizations/{organization_id_or_slug}/preprodartifacts/snapshots/{snapshot_id}/images/{image_identifier}/',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Retrieve Snapshot image detail. Retrieve detailed information for a single image within a snapshot. The `image_identifier` '
              'can be either the image filename or its content hash. The response includes head and base image metadata, comparison status, '
              'diff image URL, diff percentage, and previous filename for renames. This endpoint uses a flat response format with nullable '
@@ -3066,7 +3066,7 @@ OPS = [{'name': 'sentry_retrieve_api_index',
  {'name': 'sentry_get_organization_preprod_artifact_snapshot_latest_base',
   'method': 'GET',
   'path': '/organizations/{organization_id_or_slug}/preprodartifacts/snapshots/latest-base/',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Retrieve latest base Snapshot. Retrieve the most recent base snapshot for a given app. A base snapshot is one uploaded '
              'without a `base_sha` (i.e., a snapshot from a base branch like `main`). Use the optional `branch` and `project` parameters '
              'to narrow the search. The response includes the full image list with download URLs. Use `compact_metadata=1` to reduce image '
@@ -3840,7 +3840,7 @@ OPS = [{'name': 'sentry_retrieve_api_index',
  {'name': 'sentry_get_organization_release_file',
   'method': 'GET',
   'path': '/organizations/{organization_id_or_slug}/releases/{version}/files/{file_id}/',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': "Retrieve an Organization Release's File. Return metadata for an individual file within a release. Does not return the file "
              'contents unless `download` is set.',
   'params': [{'py': 'organization_id_or_slug',
@@ -6515,7 +6515,7 @@ OPS = [{'name': 'sentry_retrieve_api_index',
  {'name': 'sentry_get_project_full',
   'method': 'GET',
   'path': '/projects/{organization_id_or_slug}/{project_id_or_slug}/',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Retrieve a Project. Return details on an individual project.',
   'params': [{'py': 'organization_id_or_slug',
               'wire': 'organization_id_or_slug',
@@ -7955,7 +7955,7 @@ OPS = [{'name': 'sentry_retrieve_api_index',
  {'name': 'sentry_get_project_installable_build_latest',
   'method': 'GET',
   'path': '/projects/{organization_id_or_slug}/{project_id_or_slug}/preprodartifacts/build-distribution/latest/',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Get the latest installable build for a project. Get the latest installable build for a project. Returns the latest '
              'installable build matching filter criteria. When buildVersion is provided, also returns the current build and whether an '
              'update is available.',
@@ -8288,7 +8288,7 @@ OPS = [{'name': 'sentry_retrieve_api_index',
  {'name': 'sentry_get_project_release_file',
   'method': 'GET',
   'path': '/projects/{organization_id_or_slug}/{project_id_or_slug}/releases/{version}/files/{file_id}/',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': "Retrieve a Project Release's File. Return metadata for an individual file within a release. Does not return the file "
              'contents unless `download` is set.',
   'params': [{'py': 'organization_id_or_slug',
