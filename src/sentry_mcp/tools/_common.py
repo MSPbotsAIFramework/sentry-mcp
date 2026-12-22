@@ -98,7 +98,7 @@ async def cursor_list(
         query["cursor"] = cursor
     if size_param and size:
         query[size_param] = size
-    payload, resp = await client.request("GET", path, params=query)
+    payload, resp = await client._send("GET", path, params=query)
     items = payload if isinstance(payload, list) else (payload.get(key) if isinstance(payload, dict) else [])
     items = items if isinstance(items, list) else []
     return compact({key: items, "next_cursor": _next_cursor(resp.headers.get("Link"))})
