@@ -2699,7 +2699,7 @@ OPS = [{'name': 'sentry_retrieve_api_index',
  {'name': 'sentry_list_organization_notifications_actions',
   'method': 'GET',
   'path': '/organizations/{organization_id_or_slug}/notifications/actions/',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'List Spike Protection Notifications. Returns all Spike Protection Notification Actions for an organization. Notification '
              'Actions notify a set of members when an action has been triggered through a notification service such as Slack or Sentry. '
              'For example, organization owners and managers can receive an email when a spike occurs. You can use the `project` query '
@@ -2769,7 +2769,7 @@ OPS = [{'name': 'sentry_retrieve_api_index',
  {'name': 'sentry_get_organization_notifications_action',
   'method': 'GET',
   'path': '/organizations/{organization_id_or_slug}/notifications/actions/{action_id}/',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Retrieve a Spike Protection Notification Action. Returns a serialized Spike Protection Notification Action object. '
              'Notification Actions notify a set of members when an action has been triggered through a notification service such as Slack '
              'or Sentry. For example, organization owners and managers can receive an email when a spike occurs.',
@@ -2901,7 +2901,7 @@ OPS = [{'name': 'sentry_retrieve_api_index',
  {'name': 'sentry_get_organization_preprod_artifact_install_details',
   'method': 'GET',
   'path': '/organizations/{organization_id_or_slug}/preprodartifacts/{artifact_id}/install-details/',
-  'cls': 'read',
+  'cls': 'restricted_read',
   'summary': 'Retrieve install info for a given artifact. Retrieve install info for a given artifact. Returns distribution and '
              'installation details for a specific preprod artifact, including whether the artifact is installable, the install URL, '
              'download count, and iOS-specific code signing information.',
@@ -9177,7 +9177,7 @@ OPS = [{'name': 'sentry_retrieve_api_index',
  {'name': 'sentry_add_project_team',
   'method': 'POST',
   'path': '/projects/{organization_id_or_slug}/{project_id_or_slug}/teams/{team_id_or_slug}/',
-  'cls': 'write',
+  'cls': 'high_risk',
   'summary': 'Add a Team to a Project. Give a team access to a project.',
   'params': [{'py': 'organization_id_or_slug',
               'wire': 'organization_id_or_slug',
