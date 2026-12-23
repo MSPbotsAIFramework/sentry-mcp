@@ -14,13 +14,16 @@
 """Async client for the Sentry REST API (v0)."""
 
 import asyncio
+import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 
 import httpx
+from urllib.parse import quote
 
 from ._json import error_envelope
 from .config import API_PATH
@@ -84,14 +87,63 @@ def classify_status(status_code: int) -> tuple[str, bool]:
     return "upstream_error", True
 
 
+# Path parameters that are themselves secrets (a share id grants access to an
+# issue without authentication). Other path parameters are ids or slugs.
+_SECRET_PATH = re.compile(r"(/shared/issues/)([^/?#]+)")
+
+UNKNOWN = (
+    "Result unknown: the change may already have been carried out. "
+    "Check in Sentry first; do not run it again before that."
+)
+NOT_RUN = (
+    "Not carried out: Sentry is rate limiting (HTTP 429). Nothing was changed. "
+    "Wait a moment, then it can be sent again."
+)
+
+
+def mask_path(path: str) -> str:
+    """The path with secret path parameters replaced by ***."""
+    return _SECRET_PATH.sub(r"\1***", path)
+
+
+def _secrets_in(path: str) -> list[str]:
+    return [m.group(2) for m in _SECRET_PATH.finditer(path) if m.group(2) and m.group(2) != "***"]
+
+
+def _scrub(text: str, path: str) -> str:
+    for secret in _secrets_in(path):
+        for form in {secret, quote(secret, safe="")}:
+            text = text.replace(form, "***")
+    return text
+
+
 class SentryError(Exception):
-    def __init__(self, status_code: int, message: str):
+    """An API failure. ``write`` marks a change sent once: its outcome is then
+    worded as unknown unless Sentry refused it or rate limited it."""
+
+    def __init__(self, status_code: int, message: str, *, write: bool = False, refused: bool | None = None):
         self.status_code = status_code
         self.message = message
+        self.write = write
+        if refused is None:
+            refused = 400 <= status_code < 500 and status_code not in (408, 429)
+        self.refused = refused
         super().__init__(f"Sentry API error {status_code}: {message}")
+
+    @property
+    def retryable(self) -> bool:
+        if self.write:
+            return self.status_code == 429
+        return classify_status(self.status_code)[1]
 
     def to_envelope(self) -> str:
         code, retryable = classify_status(self.status_code)
+        if self.write:
+            if self.status_code == 429:
+                return error_envelope("rate_limited", NOT_RUN, True)
+            if not self.refused:
+                return error_envelope("upstream_error", UNKNOWN, False)
+            return error_envelope(code, self.message, False)
         return error_envelope(code, self.message, retryable)
 
 
@@ -132,13 +184,39 @@ class SentryClient:
         *,
         params: dict[str, Any] | None = None,
         json_body: Any = None,
+        form_body: dict[str, Any] | None = None,
+        multipart_body: dict[str, Any] | None = None,
+        content: str | bytes | None = None,
+        content_type: str | None = None,
         headers: dict[str, str] | None = None,
+        side_effect: bool = False,
+        scopes: Any = None,
         **_unused: Any,
     ) -> Any:
-        """Generic call for spec-generated tools; paths come from the spec ("/organizations/...")."""
+        """Generic call for spec-generated tools; paths come from the spec ("/organizations/...").
+
+        A change (non-GET, or a GET passed ``side_effect=True``) is sent once, never retried.
+        """
         if not path.startswith("/") or "://" in path or ".." in path.split("/"):
-            raise ValueError("path must be a spec path starting with /")
-        payload, resp = await self._send(method, path, params=params, body=json_body)
+            raise ValueError("path must start with /")
+        extra: dict[str, Any] = {}
+        if form_body is not None:
+            extra["data"] = form_body
+        elif multipart_body is not None:
+            extra["files"] = {
+                k: (None, json.dumps(v) if isinstance(v, (dict, list, bool)) else str(v))
+                for k, v in multipart_body.items()
+                if k != "file_name"
+            }
+            if "file" in multipart_body:  # a file part needs a file name
+                extra["files"]["file"] = (str(multipart_body.get("file_name") or "attachment"), str(multipart_body["file"]))
+        elif content is not None:
+            extra["content"] = content.encode() if isinstance(content, str) else content
+            if content_type:
+                headers = {**(headers or {}), "Content-Type": content_type}
+        payload, resp = await self._send(
+            method, path, params=params, body=json_body, extra_headers=headers, once=side_effect, **extra
+        )
         if isinstance(payload, list):  # Sentry paginates through the Link header: surface the cursor
             from .tools._common import _next_cursor
 
@@ -149,12 +227,27 @@ class SentryClient:
     request = call  # name expected by the generated-tool registrar
 
     async def _send(
-        self, method: str, path: str, params: dict[str, Any] | None = None, body: Any = None
+        self,
+        method: str,
+        path: str,
+        params: dict[str, Any] | None = None,
+        body: Any = None,
+        *,
+        extra_headers: dict[str, str] | None = None,
+        once: bool = False,
+        **send_kwargs: Any,
     ) -> tuple[Any, httpx.Response]:
         http = self._http or _get_shared_http_client()
         url = f"{self.base_url}/{path.lstrip('/')}"
+        shown = mask_path(path)
+        write = once or method.upper() != "GET"
         query = {k: _param_value(v) for k, v in (params or {}).items() if v is not None}
         headers = self._headers()
+        for k, v in (extra_headers or {}).items():
+            if k.lower() not in ("authorization", "host"):
+                headers[k] = str(v)
+        if body is not None:
+            send_kwargs["json"] = body
         started = time.monotonic()
         attempt = 0
         while True:
@@ -162,26 +255,26 @@ class SentryClient:
             resp: httpx.Response | None = None
             error: SentryError | None = None
             try:
-                resp = await http.request(method, url, params=query, json=body, headers=headers)
+                resp = await http.request(
+                    method, url, params=query, headers=headers, follow_redirects=False, **send_kwargs
+                )
                 status = resp.status_code
             except httpx.TimeoutException:
-                status, error = 0, SentryError(0, f"Timed out calling Sentry ({method} {path})")
+                status, error = 0, SentryError(0, f"Timed out calling Sentry ({method} {shown})", write=write, refused=False)
             except httpx.RequestError as e:
-                status, error = 0, SentryError(0, f"Network error calling Sentry ({method} {path}): {type(e).__name__}")
+                status, error = 0, SentryError(
+                    0, f"Network error calling Sentry ({method} {shown}): {type(e).__name__}", write=write, refused=False
+                )
 
             logger.info(
                 "sentry_api method=%s path=%s status=%s ms=%d attempt=%d remaining=%s",
-                method, path, status, (time.monotonic() - t0) * 1000, attempt,
+                method, shown, status, (time.monotonic() - t0) * 1000, attempt,
                 resp.headers.get("X-Sentry-Rate-Limit-Remaining") if resp is not None else "-",
             )
 
-            # A write (PUT/POST) is never retried, on any status: retrying it could
-            # double-apply an issue update or create a duplicate deploy record.
-            # Sentry's own create-release is upsert-by-version (annotated
-            # WRITES_IDEMPOTENT at the tool layer), but the HTTP layer still never
-            # retries it -- a client-side retry after a real timeout is a judgment
-            # call left to the caller, not something this client does silently.
-            retryable = method == "GET" and (status == 429 or status == 0 or status >= 500)
+            # A change is never retried, on any status: retrying could double-apply an
+            # issue update or create a duplicate deploy record. Only GETs are retried.
+            retryable = not write and (status == 429 or status == 0 or status >= 500)
             if retryable and attempt < _MAX_RETRIES:
                 delay = _retry_delay(resp, attempt)
                 if time.monotonic() - started + delay < _CALL_BUDGET_SECONDS:
@@ -192,13 +285,19 @@ class SentryClient:
                 raise error
             assert resp is not None
             if resp.status_code >= 400:
-                raise SentryError(resp.status_code, _error_message(resp, path))
+                raise SentryError(resp.status_code, _error_message(resp, path), write=write)
+            if write and 300 <= resp.status_code < 400:  # never followed: what the target did is not known
+                raise SentryError(resp.status_code, f"Sentry redirected the request (HTTP {resp.status_code}) for {shown}", write=True, refused=False)
             if not resp.content or not resp.content.strip():
+                if write and resp.status_code in (200, 201):  # no confirmation of what was done
+                    raise SentryError(resp.status_code, f"Sentry answered {resp.status_code} without a body for {shown}", write=True, refused=False)
                 return None, resp
             try:
                 return resp.json(), resp
             except ValueError:
-                return {"raw_response": resp.text[:2000]}, resp
+                if write:  # a 200 that is not JSON confirms nothing
+                    raise SentryError(resp.status_code, f"Sentry answered with something that is not JSON for {shown}", write=True, refused=False) from None
+                return {"raw_response": resp.text[:2000]}, resp  # non-JSON text is clipped to 2000 characters
 
 
 def _param_value(value: Any) -> Any:
@@ -227,6 +326,10 @@ def _retry_delay(resp: httpx.Response | None, attempt: int) -> float:
 
 
 def _error_message(resp: httpx.Response, path: str) -> str:
+    return _scrub(_error_message_raw(resp, mask_path(path)), path)
+
+
+def _error_message_raw(resp: httpx.Response, path: str) -> str:
     fallback = f"Sentry returned HTTP {resp.status_code} for {path}"
     try:
         payload = resp.json()

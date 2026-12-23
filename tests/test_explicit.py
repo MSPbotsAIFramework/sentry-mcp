@@ -91,12 +91,15 @@ def _args(op):
     return args
 
 
+ALL = ("read", "restricted_read", "write", "high_risk")
+
+
 def test_listed_only_with_the_header(rpc, before):
     plain = tools(rpc("tools/list"))
     opened = tools(rpc("tools/list", headers=OPEN))
     assert plain == before  # without the header: exactly the tools there were before, listed identically
     new = set(opened) - set(plain)
-    assert new == set(_served("read"))  # exactly the plain reads (may be none for a vendor whose reads are hand-written)
+    assert new == {op["name"] for op in OPS if op["cls"] in ALL}  # all four classes
     assert all(opened[n]["_meta"][explicit.MARK] is True for n in new)
     assert {n: opened[n] for n in plain} == plain
     assert set(tools(rpc("tools/list"))) == set(plain)
@@ -118,15 +121,23 @@ def test_a_new_tool_runs_with_the_header(rpc):
     assert len(rpc.vendor()) == 1
 
 
-@pytest.mark.parametrize("cls", ["write", "high_risk", "restricted_read"])
-def test_the_header_does_not_open_writes_or_restricted_reads(rpc, cls):
-    names = _served(cls)
-    if not names:
+@pytest.mark.parametrize("cls", ALL)
+def test_every_class_lists_and_runs_with_the_header_only(rpc, cls):
+    ops = [o for o in OPS if o["cls"] == cls]
+    if not ops:
         pytest.skip(f"no {cls} operations in this vendor")
-    assert not set(names) & set(tools(rpc("tools/list", headers=OPEN)))
-    for name in names:
-        assert rpc("tools/call", {"name": name, "arguments": {"confirm": True}}, OPEN)["isError"]
+    listed = tools(rpc("tools/list", headers=OPEN))
+    assert {o["name"] for o in ops} <= set(listed)
+    assert not {o["name"] for o in ops} & set(tools(rpc("tools/list")))
+    op = ops[0]
+    assert "confirm" not in listed[op["name"]]["inputSchema"].get("properties", {})
+    # without the header: answered like an unknown tool, nothing sent
+    refused = rpc("tools/call", {"name": op["name"], "arguments": _args(op)})
+    assert refused["isError"] and "Unknown tool" in refused["content"][0]["text"]
     assert not rpc.sent
+    result = rpc("tools/call", {"name": op["name"], "arguments": _args(op)}, OPEN)
+    assert not result.get("isError"), result
+    assert len(rpc.sent) == 1 and rpc.sent[0].method == op["method"]
 
 
 def test_production_entry_passes_the_gate(monkeypatch):

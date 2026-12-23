@@ -43,6 +43,8 @@ def configure_logging(level: str) -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level.upper())
+    for name in ("httpx", "httpcore"):  # they log full request URLs, which can hold secret path ids
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def build_http_app(mcp: FastMCP) -> Starlette:
