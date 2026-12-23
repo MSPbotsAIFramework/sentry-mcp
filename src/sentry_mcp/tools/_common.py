@@ -23,7 +23,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from .._json import dump_json_capped, error_envelope
-from ..api_client import SentryClient, SentryError
+from ..api_client import UNKNOWN, SentryClient, SentryError
 from ..config import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 
 logger = logging.getLogger("sentry_mcp.tools")
@@ -98,7 +98,7 @@ async def cursor_list(
         query["cursor"] = cursor
     if size_param and size:
         query[size_param] = size
-    payload, resp = await client.request("GET", path, params=query)
+    payload, resp = await client._send("GET", path, params=query)
     items = payload if isinstance(payload, list) else (payload.get(key) if isinstance(payload, dict) else [])
     items = items if isinstance(items, list) else []
     return compact({key: items, "next_cursor": _next_cursor(resp.headers.get("Link"))})
@@ -108,6 +108,7 @@ async def run_tool(
     name: str,
     client_factory: ClientFactory,
     action: Callable[[SentryClient], Awaitable[Any]],
+    write: bool = False,
 ) -> str:
     """Resolve the caller's client, run ``action``, and always return a string.
 
@@ -127,6 +128,8 @@ async def run_tool(
         return error_envelope("invalid_argument", str(e), False)
     except Exception as e:  # noqa: BLE001 - tools must never raise
         logger.warning("tool=%s outcome=unexpected error=%s ms=%d", name, type(e).__name__, _ms(started))
+        if write:  # a change may already have gone through: never marked retryable
+            return error_envelope("upstream_error", UNKNOWN, False)
         return error_envelope("upstream_error", f"Unexpected error: {type(e).__name__}", True)
     logger.info("tool=%s outcome=ok ms=%d", name, _ms(started))
     if result is None:

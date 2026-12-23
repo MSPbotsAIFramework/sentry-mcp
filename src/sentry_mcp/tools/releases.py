@@ -75,7 +75,7 @@ def register(mcp: FastMCP, client_factory: ClientFactory) -> None:
             )
             return await client.post(f"organizations/{organization_slug}/releases/", body)
 
-        return await run_tool("sentry_create_release", client_factory, action)
+        return await run_tool("sentry_create_release", client_factory, action, write=True)
 
     @mcp.tool(annotations=WRITES)
     async def sentry_create_deploy(
@@ -103,4 +103,4 @@ def register(mcp: FastMCP, client_factory: ClientFactory) -> None:
             )
             return await client.post(f"organizations/{organization_slug}/releases/{version}/deploys/", body)
 
-        return await run_tool("sentry_create_deploy", client_factory, action)
+        return await run_tool("sentry_create_deploy", client_factory, action, write=True)

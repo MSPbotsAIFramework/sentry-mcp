@@ -90,4 +90,4 @@ def register(mcp: FastMCP, client_factory: ClientFactory) -> None:
             )
             return await client.put(f"organizations/{organization_slug}/issues/{issue_id}/", body)
 
-        return await run_tool("sentry_update_issue", client_factory, action)
+        return await run_tool("sentry_update_issue", client_factory, action, write=True)
