@@ -117,15 +117,38 @@ class SentryClient:
         return {"Authorization": f"Bearer {self._credentials.auth_token}", "Accept": "application/json"}
 
     async def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        return (await self.request("GET", path, params=params))[0]
+        return (await self._send("GET", path, params=params))[0]
 
     async def post(self, path: str, body: Any = None) -> Any:
-        return (await self.request("POST", path, body=body))[0]
+        return (await self._send("POST", path, body=body))[0]
 
     async def put(self, path: str, body: Any = None) -> Any:
-        return (await self.request("PUT", path, body=body))[0]
+        return (await self._send("PUT", path, body=body))[0]
 
-    async def request(
+    async def call(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json_body: Any = None,
+        headers: dict[str, str] | None = None,
+        **_unused: Any,
+    ) -> Any:
+        """Generic call for spec-generated tools; paths come from the spec ("/organizations/...")."""
+        if not path.startswith("/") or "://" in path or ".." in path.split("/"):
+            raise ValueError("path must be a spec path starting with /")
+        payload, resp = await self._send(method, path, params=params, body=json_body)
+        if isinstance(payload, list):  # Sentry paginates through the Link header: surface the cursor
+            from .tools._common import _next_cursor
+
+            nxt = _next_cursor(resp.headers.get("Link"))
+            return {"items": payload, **({"next_cursor": nxt} if nxt else {})}
+        return payload
+
+    request = call  # name expected by the generated-tool registrar
+
+    async def _send(
         self, method: str, path: str, params: dict[str, Any] | None = None, body: Any = None
     ) -> tuple[Any, httpx.Response]:
         http = self._http or _get_shared_http_client()

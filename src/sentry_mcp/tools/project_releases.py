@@ -91,12 +91,12 @@ def register(mcp, client_factory):
         async def action(client):
             project_path = f"projects/{organization_slug}/{project_slug}/"
             try:
-                project, response = await client.request("GET", project_path)
+                project, response = await client._send("GET", project_path)
                 require(response.status_code == 200)
                 organization(project, organization_slug)
                 require(project.get("slug") == project_slug and "organization" in project)
                 pid = identifier(project.get("id"))
-                old, first = await client.request(
+                old, first = await client._send(
                     "GET", f"organizations/{organization_slug}/releases/",
                     params=compact({"project": project_slug, "query": query, "cursor": cursor_organization}),
                 )
@@ -104,7 +104,7 @@ def register(mcp, client_factory):
                 visible = records(old, organization_slug, project_slug, pid, 100)
                 if not visible:
                     return compact({"releases": [], "next_organization": cursor(first)})
-                new, second = await client.request(
+                new, second = await client._send(
                     "GET", project_path + "releases/",
                     params=compact({"environment": environment, "query": query, "cursor": cursor_project, "per_page": per_page}),
                 )
